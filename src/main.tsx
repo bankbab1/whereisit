@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Archive, ArrowDownToLine, ArrowLeft, ArrowRight, Box as BoxIcon, Cable, Camera, Database, FileUp, MapPin, PackageOpen, Plus, Pencil, Printer, QrCode, ScanLine, Search, Sparkles, Tags, Tent, X } from 'lucide-react'
+import { Archive, ArrowDownToLine, ArrowLeft, ArrowRight, Box as BoxIcon, Cable, Camera, Database, FileUp, MapPin, PackageOpen, Plus, Pencil, Printer, QrCode, ScanLine, Sparkles, Tags, Tent, X } from 'lucide-react'
 import QRCode from 'qrcode'
 import jsQR from 'jsqr'
 import { categories, download, labelUrl, loadInventory, newItem, parseBackup, readLabel, saveInventory, type Box, type Category, type Inventory as InventoryData } from './inventory'
@@ -11,6 +11,7 @@ import '@fontsource/ibm-plex-sans-thai/700.css'
 import { Dropdown } from './Dropdown'
 import { Contents, ItemDetails, ItemForm } from './Contents'
 import { CategoryManager } from './CategoryManager'
+import { CatalogCard, CatalogToolbar, EmptyState, PageHeading } from './ui'
 import { LanguageContext, savedLanguage, useCopy, type Language, type Message } from './i18n'
 import './style.css'
 
@@ -196,7 +197,6 @@ function Inventory({ setLanguage }: { setLanguage: (language: Language) => void 
   const [category, setCategory] = useState('')
   const [error, setError] = useState('')
   const [feedback, setFeedback] = useState('')
-  const searchInput = useRef<HTMLInputElement>(null)
   useEffect(() => {
     function onHash() {
       const id = readLabel(location.href)
@@ -206,7 +206,7 @@ function Inventory({ setLanguage }: { setLanguage: (language: Language) => void 
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
   const needles = query.trim().toLocaleLowerCase().split(/\s+/)
-  const visible = boxes.filter((box) => (category === 'All' || category === box.category) &&
+  const visible = boxes.filter((box) => (!category || category === box.category) &&
     needles.every((word) => [box.name, box.location, box.category, categoryLabel(box.category), box.id, box.note, ...box.items.flatMap((item) => [item.name, item.description, item.note, ...Object.values(item.details)])].join(' ').toLocaleLowerCase().includes(word)))
   const routeId = panel && 'id' in panel ? panel.id : readLabel(location.href)
   const selected = boxes.find((box) => box.id === routeId)
@@ -260,7 +260,7 @@ function Inventory({ setLanguage }: { setLanguage: (language: Language) => void 
     <header className="top"><div className="shell top-inner">
       <a href="./" className="brand"><span className="brand-icon"><PackageOpen size={21} /></span>What is it?</a>
       <div className="header-actions">
-        <button className="icon-button" title={t('Manage categories')} aria-label={t('Manage categories')} onClick={() => { setError(''); setPanel({ kind: 'categories' }) }}><Tags size={19} /></button>
+        <button className="backup" title={t('Manage categories')} aria-label={t('Manage categories')} onClick={() => { setError(''); setPanel({ kind: 'categories' }) }}><Tags size={16} /><span>{t('Manage categories')}</span></button>
         <div className="languages" role="group" aria-label={t('Language')} data-lang={lang}>
           <button type="button" lang="th" aria-label="ภาษาไทย" aria-pressed={lang === 'th'} onClick={() => setLanguage('th')}>TH</button>
           <button type="button" lang="en" aria-label="English" aria-pressed={lang === 'en'} onClick={() => setLanguage('en')}>EN</button>
@@ -273,29 +273,27 @@ function Inventory({ setLanguage }: { setLanguage: (language: Language) => void 
       openItem={(item) => setPanel({ kind: 'item-details', id: selected.id, itemId: item.id })}
       editBox={() => setPanel({ kind: 'edit', id: selected.id })}
       label={() => setPanel({ kind: 'label', id: selected.id })} />
-      : <main className="shell">
-      <section className="hero">
-        <div className="hero-copy"><h1>{t('Find what’s in the box')}</h1>
-          <p>{t('Label your boxes, save what’s inside, and find it all with a scan.')}</p>
-          <div className="hero-actions"><button className="button primary" onClick={() => setPanel({ kind: 'new' })}><Plus size={19} /> {t('Add a box')}</button>
-            <button className="button secondary" onClick={() => setPanel({ kind: 'scan' })}><ScanLine size={19} /> {t('Scan a label')}</button></div></div>
-        <div className="hero-art" aria-hidden="true"><div className="art-tile"><PackageOpen size={80} strokeWidth={1.25} /><div className="art-qr"><QrCode size={28} /></div></div></div>
-      </section>
-      <section className="inventory" aria-label={t('Inventory')}>
-        <div className="inventory-heading"><h2>{t('Your boxes')}</h2><span aria-live="polite">{count(visible.length, 'box')} <i>·</i> {count(visible.reduce((total, box) => total + box.items.length, 0), 'item')}</span></div>
-        <div className="filters">
-          <div className="search"><Search size={19} /><input ref={searchInput} type="search" aria-label={t('Search inventory')} placeholder={t('Search boxes, items, or locations…')} value={query} onChange={(event) => setQuery(event.target.value)} />{query && <button className="icon-button" aria-label={t('Clear search')} onClick={() => { setQuery(''); searchInput.current?.focus() }}><X size={17} /></button>}</div>
+      : <main className="shell workspace-page">
+      <PageHeading title={t('Your boxes')} subtitle={<span aria-live="polite">{count(visible.length, 'box')} · {count(visible.reduce((total, box) => total + box.items.length, 0), 'item')}</span>}
+        actions={<>
+          <button className="button secondary" onClick={() => setPanel({ kind: 'scan' })}><ScanLine size={18} />{t('Scan a label')}</button>
+          <button className="button primary" onClick={() => setPanel({ kind: 'new' })}><Plus size={18} />{t('Add a box')}</button>
+        </>} />
+      <section aria-label={t('Inventory')}>
+        <CatalogToolbar label={t('Search inventory')} placeholder={t('Search inventory')} query={query} change={setQuery}>
           <Dropdown label={t('Filter by category')} value={category} options={[{ value: '', label: t('All categories') }, ...options]} select={setCategory} />
-        </div>
-        {visible.length ? <div className="boxes">{visible.map((box) => {
+        </CatalogToolbar>
+        {visible.length ? <div className="catalog-grid">{visible.map((box) => {
           const Icon = Object.hasOwn(icons, box.category) ? icons[box.category as Category] : BoxIcon
-          return <article key={box.id} className="box-card">
-            <div className="card-top"><span className={'tile ' + box.category.toLowerCase()}><Icon size={23} /></span><button className="icon-button qr-button" title={t('QR label')} aria-label={t('QR label') + ' · ' + box.name} onClick={() => setPanel({ kind: 'label', id: box.id })}><QrCode size={19} /></button></div>
-            <h3><button onClick={() => openBox(box.id)}>{box.name}</button></h3>
-            <p className="location"><MapPin size={15} />{box.location || t('No location added')}</p>
-            <div className="card-bottom"><span>{categoryLabel(box.category)}</span><span className="card-count">{count(box.items.length, 'item')} <ArrowRight size={15} /></span></div>
-          </article>
-        })}</div> : <div className="empty"><BoxIcon size={30} /><h3>{boxes.length ? t('No matching boxes') : t('Your inventory is empty')}</h3><p>{boxes.length ? t('Try another search or category.') : t('Add a box to start labeling your storage.')}</p>{!boxes.length && <button className="button primary" onClick={() => setPanel({ kind: 'new' })}><Plus size={17} />{t('Add a box')}</button>}</div>}
+          const photo = box.items.find((item) => item.photo)?.photo
+          return <CatalogCard key={box.id} title={box.name} open={() => openBox(box.id)}
+            picture={photo ? <img loading="lazy" src={photo} alt="" /> : <Icon size={33} strokeWidth={1.5} />}
+            body={<><MapPin size={14} />{box.location || t('No location added')}</>}
+            meta={categoryLabel(box.category) + ' · ' + count(box.items.length, 'item')}
+            utility={<button className="icon-button card-utility-button" title={t('QR label')} aria-label={t('QR label') + ' · ' + box.name}
+              onClick={() => setPanel({ kind: 'label', id: box.id })}><QrCode size={18} /></button>} />
+        })}</div> : <EmptyState icon={<BoxIcon size={25} />} title={t(boxes.length ? 'No matching boxes' : 'Your inventory is empty')}
+          message={t(boxes.length ? 'Try another search or category.' : 'Add a box to start labeling your storage.')} />}
       </section>
     </main>}
     <footer className="shell footer">{t('Inventory is saved in this browser.')}</footer>
