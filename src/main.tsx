@@ -1,19 +1,21 @@
 import { StrictMode, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Archive, ArrowDownToLine, ArrowLeft, ArrowRight, Box as BoxIcon, Cable, Camera, Database, FileUp, MapPin, PackageOpen, Plus, Pencil, Printer, QrCode, ScanLine, Search, Sparkles, Tent, X } from 'lucide-react'
+import { Archive, ArrowDownToLine, ArrowLeft, ArrowRight, Box as BoxIcon, Cable, Camera, Database, FileUp, MapPin, PackageOpen, Plus, Pencil, Printer, QrCode, ScanLine, Search, Sparkles, Tags, Tent, X } from 'lucide-react'
 import QRCode from 'qrcode'
 import jsQR from 'jsqr'
-import { categories, download, labelUrl, loadBoxes, parseBackup, readLabel, saveBoxes, type Box, type Category } from './inventory'
+import { categories, download, labelUrl, loadInventory, newItem, parseBackup, readLabel, saveInventory, type Box, type Category, type Inventory as InventoryData } from './inventory'
 import '@fontsource/ibm-plex-sans-thai/400.css'
 import '@fontsource/ibm-plex-sans-thai/500.css'
 import '@fontsource/ibm-plex-sans-thai/600.css'
 import '@fontsource/ibm-plex-sans-thai/700.css'
 import { Dropdown } from './Dropdown'
+import { Contents, ItemForm } from './Contents'
+import { CategoryManager } from './CategoryManager'
 import { LanguageContext, savedLanguage, useCopy, type Language, type Message } from './i18n'
 import './style.css'
 
 const icons = { Home: Archive, Tech: Cable, Seasonal: Sparkles, Hobbies: Tent, Documents: Archive, Other: BoxIcon }
-type Panel = { kind: 'box' | 'edit' | 'label'; id: string } | { kind: 'new'; id?: string } | { kind: 'scan' | 'data' }
+type Panel = { kind: 'box' | 'edit' | 'label'; id: string } | { kind: 'new'; id?: string } | { kind: 'scan' | 'data' | 'categories' } | { kind: 'item'; id: string; itemId?: string }
 
 function Modal({ title, close, back, children }: { title: string; close: () => void; back?: () => void; children: ReactNode }) {
   const { t } = useCopy()
@@ -28,11 +30,18 @@ function Modal({ title, close, back, children }: { title: string; close: () => v
   </dialog>
 }
 
-function BoxForm({ box, onSave, onDelete }: { box?: Box; onSave: (fields: Omit<Box, 'id'>) => void; onDelete?: () => void }) {
+function BoxForm({ box, options, busy, onSave, onDelete }: {
+  box?: Box
+  options: { value: string; label: string }[]
+  busy: boolean
+  onSave: (fields: Omit<Box, 'id'>) => void
+  onDelete?: () => void
+}) {
   const { t } = useCopy()
-  const [category, setCategory] = useState<Category>(box?.category ?? 'Other')
+  const [category, setCategory] = useState(box?.category ?? 'Other')
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (busy) return
     const data = new FormData(event.currentTarget)
     const name = String(data.get('name')).trim()
     if (!name) {
@@ -41,15 +50,16 @@ function BoxForm({ box, onSave, onDelete }: { box?: Box; onSave: (fields: Omit<B
       input.reportValidity()
       return
     }
-    onSave({ name, location: String(data.get('location')).trim(), category,
-      items: String(data.get('items')).split(/\r?\n/).map((item) => item.trim()).filter(Boolean) })
+    onSave({ name, location: String(data.get('location')).trim(), category, note: String(data.get('note')).trim(),
+      items: box?.items ?? String(data.get('items')).split(/\r?\n/).map((item) => item.trim()).filter(Boolean).map(newItem) })
   }
   return <form className="form" onSubmit={submit}>
     <label>{t('Box name')}<input name="name" required maxLength={100} defaultValue={box?.name} placeholder={t('e.g. Weekend gear')} onInput={(event) => event.currentTarget.setCustomValidity('')} /></label>
     <label>{t('Location')}<input name="location" maxLength={160} defaultValue={box?.location} placeholder={t('e.g. Hall closet · Top shelf')} /></label>
-    <div className="form-field"><span>{t('Category')}</span><Dropdown label={t('Category')} value={category} options={categories.map((value) => ({ value, label: t(value) }))} select={setCategory} /></div>
-    <label>{t('Contents')} <span className="muted">{t('One item per line')}</span><textarea name="items" rows={5} defaultValue={box?.items.join('\n')} placeholder={t('Camping lantern\nPicnic blanket')} /></label>
-    <div className="modal-actions">{onDelete && <button type="button" className="danger" onClick={onDelete}>{t('Delete box')}</button>}<button className="button primary" type="submit">{t('Save box')} <ArrowRight size={17} /></button></div>
+    <div className="form-field"><span>{t('Category')}</span><Dropdown label={t('Category')} value={category} options={options} select={setCategory} /></div>
+    <label>{t('Box note')}<textarea name="note" rows={2} maxLength={400} defaultValue={box?.note} /></label>
+    {!box && <label>{t('Contents')} <span className="muted">{t('One item per line')}</span><textarea name="items" rows={5} placeholder={t('Camping lantern\nPicnic blanket')} /></label>}
+    <div className="modal-actions">{onDelete && <button type="button" className="danger" disabled={busy} onClick={onDelete}>{t('Delete box')}</button>}<button className="button primary" type="submit" disabled={busy}>{t('Save box')} <ArrowRight size={17} /></button></div>
   </form>
 }
 
@@ -164,13 +174,26 @@ function App() {
 
 function Inventory({ setLanguage }: { setLanguage: (language: Language) => void }) {
   const { t, lang, count } = useCopy()
-  const [boxes, setBoxes] = useState(loadBoxes)
+  const [inventory, setInventory] = useState<InventoryData | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const saving = useRef(false)
+  useEffect(() => {
+    let current = true
+    loadInventory().then((data) => { if (current) setInventory(data) })
+      .catch(() => { if (current) setLoadFailed(true) })
+    return () => { current = false }
+  }, [])
+  const boxes = inventory?.boxes ?? []
+  const custom = inventory?.categories ?? []
+  const categoryLabel = (name: string) => categories.some((value) => value === name) ? t(name as Category) : name
+  const options = [...categories, ...custom].map((value) => ({ value, label: categoryLabel(value) }))
   const [panel, setPanel] = useState<Panel | null>(() => {
     const id = readLabel(location.href)
     return id ? { kind: 'box', id } : null
   })
   const [query, setQuery] = useState('')
-  const [category, setCategory] = useState<Category | 'All'>('All')
+  const [category, setCategory] = useState('')
   const [error, setError] = useState('')
   const [feedback, setFeedback] = useState('')
   const searchInput = useRef<HTMLInputElement>(null)
@@ -184,34 +207,59 @@ function Inventory({ setLanguage }: { setLanguage: (language: Language) => void 
   }, [])
   const needles = query.trim().toLocaleLowerCase().split(/\s+/)
   const visible = boxes.filter((box) => (category === 'All' || category === box.category) &&
-    needles.every((word) => [box.name, box.location, box.category, t(box.category), box.id, ...box.items].join(' ').toLocaleLowerCase().includes(word)))
-  const selected = panel && 'id' in panel ? boxes.find((box) => box.id === panel.id) : undefined
+    needles.every((word) => [box.name, box.location, box.category, categoryLabel(box.category), box.id, box.note, ...box.items.flatMap((item) => [item.name, item.note])].join(' ').toLocaleLowerCase().includes(word)))
+  const routeId = panel && 'id' in panel ? panel.id : readLabel(location.href)
+  const selected = boxes.find((box) => box.id === routeId)
+  useEffect(() => { window.scrollTo(0, 0) }, [selected?.id])
 
   function close() {
+    if (saving.current) return
     history.replaceState(null, '', location.pathname + location.search)
     setError('')
     setPanel(null)
   }
   function openBox(id: string) {
     history.replaceState(null, '', labelUrl(id))
+    setError('')
     setPanel({ kind: 'box', id })
   }
-  function commit(next: Box[]) {
+  async function commit(next: Box[], nextCategories = custom) {
+    if (saving.current) return false
+    saving.current = true
+    setBusy(true)
     try {
-      saveBoxes(next)
-      setBoxes(next)
+      const data = { boxes: next, categories: nextCategories }
+      await saveInventory(data)
+      setInventory(data)
       setError('')
       return true
     } catch {
       setError(t('Could not save to this browser. Check available storage and try again.'))
       return false
+    } finally {
+      saving.current = false
+      setBusy(false)
     }
   }
+
+  async function changeCategory(previous: string | null, next: string | null) {
+    const renamed = previous ? custom.filter((value) => value !== previous) : custom
+    const updated = next ? [...renamed, next] : renamed
+    const records = previous ? boxes.map((box) => box.category === previous ? { ...box, category: next ?? 'Other' } : box) : boxes
+    if (!await commit(records, updated)) return false
+    if (previous === category) setCategory(next ?? '')
+    return true
+  }
+
+  if (!inventory) return <main className="shell startup" role={loadFailed ? 'alert' : 'status'}>
+    {t(loadFailed ? 'Could not load your inventory. Reload to try again.' : 'Loading inventory…')}
+  </main>
 
   return <>
     <header className="top"><div className="shell top-inner">
       <a href="./" className="brand"><span className="brand-icon"><PackageOpen size={21} /></span>What is it?</a>
       <div className="header-actions">
+        <button className="icon-button" title={t('Manage categories')} aria-label={t('Manage categories')} onClick={() => { setError(''); setPanel({ kind: 'categories' }) }}><Tags size={19} /></button>
         <div className="languages" role="group" aria-label={t('Language')} data-lang={lang}>
           <button type="button" lang="th" aria-label="ภาษาไทย" aria-pressed={lang === 'th'} onClick={() => setLanguage('th')}>TH</button>
           <button type="button" lang="en" aria-label="English" aria-pressed={lang === 'en'} onClick={() => setLanguage('en')}>EN</button>
@@ -219,7 +267,12 @@ function Inventory({ setLanguage }: { setLanguage: (language: Language) => void 
         <button className="backup" aria-label={t('Inventory backup')} onClick={() => { setFeedback(''); setPanel({ kind: 'data' }) }}><Database size={16} /> <span>{t('Inventory backup')}</span></button>
       </div>
     </div></header>
-    <main className="shell">
+    {selected ? <Contents key={selected.id} box={selected} category={categoryLabel(selected.category)} back={close}
+      add={() => setPanel({ kind: 'item', id: selected.id })}
+      edit={(item) => setPanel({ kind: 'item', id: selected.id, itemId: item.id })}
+      editBox={() => setPanel({ kind: 'edit', id: selected.id })}
+      label={() => setPanel({ kind: 'label', id: selected.id })} />
+      : <main className="shell">
       <section className="hero">
         <div className="hero-copy"><h1>{t('Find what’s in the box')}</h1>
           <p>{t('Label your boxes, save what’s inside, and find it all with a scan.')}</p>
@@ -231,39 +284,39 @@ function Inventory({ setLanguage }: { setLanguage: (language: Language) => void 
         <div className="inventory-heading"><h2>{t('Your boxes')}</h2><span aria-live="polite">{count(visible.length, 'box')} <i>·</i> {count(visible.reduce((total, box) => total + box.items.length, 0), 'item')}</span></div>
         <div className="filters">
           <div className="search"><Search size={19} /><input ref={searchInput} type="search" aria-label={t('Search inventory')} placeholder={t('Search boxes, items, or locations…')} value={query} onChange={(event) => setQuery(event.target.value)} />{query && <button className="icon-button" aria-label={t('Clear search')} onClick={() => { setQuery(''); searchInput.current?.focus() }}><X size={17} /></button>}</div>
-          <Dropdown label={t('Filter by category')} value={category} options={[{ value: 'All', label: t('All categories') }, ...categories.map((value) => ({ value, label: t(value) }))]} select={setCategory} />
+          <Dropdown label={t('Filter by category')} value={category} options={[{ value: '', label: t('All categories') }, ...options]} select={setCategory} />
         </div>
         {visible.length ? <div className="boxes">{visible.map((box) => {
-          const Icon = icons[box.category]
+          const Icon = Object.hasOwn(icons, box.category) ? icons[box.category as Category] : BoxIcon
           return <article key={box.id} className="box-card">
             <div className="card-top"><span className={'tile ' + box.category.toLowerCase()}><Icon size={23} /></span><button className="icon-button qr-button" title={t('QR label')} aria-label={t('QR label') + ' · ' + box.name} onClick={() => setPanel({ kind: 'label', id: box.id })}><QrCode size={19} /></button></div>
             <h3><button onClick={() => openBox(box.id)}>{box.name}</button></h3>
             <p className="location"><MapPin size={15} />{box.location || t('No location added')}</p>
-            <div className="card-bottom"><span>{t(box.category)}</span><span className="card-count">{count(box.items.length, 'item')} <ArrowRight size={15} /></span></div>
+            <div className="card-bottom"><span>{categoryLabel(box.category)}</span><span className="card-count">{count(box.items.length, 'item')} <ArrowRight size={15} /></span></div>
           </article>
         })}</div> : <div className="empty"><BoxIcon size={30} /><h3>{boxes.length ? t('No matching boxes') : t('Your inventory is empty')}</h3><p>{boxes.length ? t('Try another search or category.') : t('Add a box to start labeling your storage.')}</p>{!boxes.length && <button className="button primary" onClick={() => setPanel({ kind: 'new' })}><Plus size={17} />{t('Add a box')}</button>}</div>}
       </section>
-    </main>
+    </main>}
     <footer className="shell footer">{t('Inventory is saved in this browser.')}</footer>
     {panel?.kind === 'scan' && <Modal title={t('Scan a label')} close={close}><Scan open={openBox} /></Modal>}
     {panel?.kind === 'data' && <Modal title={t('Inventory backup')} close={close}><div className="form">
       <p>{t('Export your boxes as a JSON file. Import it on another device to use the same QR labels. Boxes with matching serials will use the imported details.')}</p>
       <div className="flex flex-wrap gap-2"><button className="button secondary" onClick={() => {
-        const url = URL.createObjectURL(new Blob([JSON.stringify(boxes, null, 2)], { type: 'application/json' }))
+        const url = URL.createObjectURL(new Blob([JSON.stringify(inventory, null, 2)], { type: 'application/json' }))
         download(url, 'what-is-it-inventory.json')
         setTimeout(() => URL.revokeObjectURL(url), 1000)
       }}><ArrowDownToLine size={17} />{t('Export backup')}</button>
-      <label className="button secondary file-button"><FileUp size={17} />{t('Import backup')}<input type="file" accept=".json,application/json" aria-label={t('Import backup')} onChange={async (event) => {
+      <label className="button secondary file-button"><FileUp size={17} />{t('Import backup')}<input type="file" accept=".json,application/json" aria-label={t('Import backup')} disabled={busy} onChange={async (event) => {
         const file = event.currentTarget.files?.[0]
         event.currentTarget.value = ''
-        if (!file) return
+        if (!file || saving.current) return
         setFeedback('')
         setError('')
         try {
           const imported = parseBackup(await file.text())
           const merged = new Map(boxes.map((box) => [box.id, box]))
-          imported.forEach((box) => merged.set(box.id, box))
-          if (commit([...merged.values()])) setFeedback(t('Inventory imported.'))
+          imported.boxes.forEach((box) => merged.set(box.id, box))
+          if (await commit([...merged.values()], [...new Set([...custom, ...imported.categories])])) setFeedback(t('Inventory imported.'))
         } catch (issue) {
           const message = issue instanceof Error ? issue.message : ''
           if (message === 'Choose an inventory backup in JSON format.' ||
@@ -276,25 +329,39 @@ function Inventory({ setLanguage }: { setLanguage: (language: Language) => void 
       }} /></label></div>
       {feedback && <p role="status">{feedback}</p>}{error && <p className="error" role="alert">{error}</p>}
     </div></Modal>}
-    {(panel?.kind === 'new' || panel?.kind === 'edit') && <Modal title={selected ? t('Edit box') : t('Add a box')} close={close} back={selected && (() => openBox(selected.id))}>
+    {(panel?.kind === 'new' || panel?.kind === 'edit') && <Modal title={selected ? t('Edit box') : t('Add a box')} close={selected ? () => openBox(selected.id) : close} back={selected && (() => openBox(selected.id))}>
       {panel.kind === 'new' && panel.id && <p className="muted mb-4">{t('Associate this label with a new box.')} <strong>{panel.id}</strong></p>}
-      <BoxForm box={selected} onSave={(fields) => {
+      <BoxForm box={selected} options={options} busy={busy} onSave={async (fields) => {
         const id = panel.id ?? crypto.randomUUID().toUpperCase()
         const next = selected ? boxes.map((box) => box.id === id ? { id, ...fields } : box) : [...boxes, { id, ...fields }]
-        if (commit(next)) openBox(id)
-      }} onDelete={selected && (() => {
-        if (window.confirm(t('Delete this box and its contents from your inventory?')) && commit(boxes.filter((box) => box.id !== selected.id))) close()
+        if (await commit(next)) openBox(id)
+      }} onDelete={selected && (async () => {
+        if (window.confirm(t('Delete this box and its contents from your inventory?')) && await commit(boxes.filter((box) => box.id !== selected.id))) close()
       })} />
       {error && <p className="error" role="alert">{error}</p>}
     </Modal>}
-    {panel?.kind === 'box' && <Modal title={selected?.name ?? t('Label not in this inventory')} close={close}>
-      {selected ? <div className="form">
-        <p className="location"><MapPin size={16} />{selected.location || t('No location added')} · {t(selected.category)}</p>
-        <div><h3 className="detail-title">{t('Contents')}</h3>{selected.items.length ? <ul className="items">{selected.items.map((item, index) => <li key={index}>{item}</li>)}</ul> : <p className="muted">{t('No items added yet.')}</p>}</div>
-        <div className="flex flex-wrap gap-2"><button className="button primary" onClick={() => setPanel({ kind: 'label', id: selected.id })}><QrCode size={17} />{t('QR label')}</button><button className="button secondary" onClick={() => setPanel({ kind: 'edit', id: selected.id })}><Pencil size={16} />{t('Edit box')}</button></div>
-      </div> : <div className="form"><p>{t('This label is new to this browser. Create a box for it or import a backup.')} <strong>{panel.id}</strong></p><div className="flex flex-wrap gap-2"><button className="button primary" onClick={() => setPanel({ kind: 'new', id: panel.id })}><Plus size={17} />{t('Claim label')}</button><button className="button secondary" onClick={() => { setFeedback(''); setPanel({ kind: 'data' }) }}>{t('Inventory backup')}</button></div></div>}
+    {panel?.kind === 'box' && !selected && <Modal title={t('Label not in this inventory')} close={close}>
+      <div className="form"><p>{t('This label is new to this browser. Create a box for it or import a backup.')} <strong>{panel.id}</strong></p>
+        <div className="flex flex-wrap gap-2"><button className="button primary" onClick={() => setPanel({ kind: 'new', id: panel.id })}><Plus size={17} />{t('Claim label')}</button>
+          <button className="button secondary" onClick={() => { setFeedback(''); setPanel({ kind: 'data' }) }}>{t('Inventory backup')}</button></div>
+      </div>
     </Modal>}
-    {panel?.kind === 'label' && selected && <Modal title={t('QR label')} close={close} back={() => openBox(selected.id)}><Label box={selected} /></Modal>}
+    {panel?.kind === 'categories' && <Modal title={t('Manage categories')} close={close}>
+      <CategoryManager custom={custom} busy={busy} save={changeCategory} />
+      {error && <p className="error" role="alert">{error}</p>}
+    </Modal>}
+    {panel?.kind === 'item' && selected && <Modal title={t(panel.itemId ? 'Edit item' : 'Add item')} close={() => openBox(selected.id)}>
+      <ItemForm item={selected.items.find((item) => item.id === panel.itemId)} busy={busy} save={async (item) => {
+        const items = panel.itemId ? selected.items.map((entry) => entry.id === item.id ? item : entry) : [...selected.items, item]
+        if (await commit(boxes.map((box) => box.id === selected.id ? { ...box, items } : box))) openBox(selected.id)
+      }} remove={panel.itemId ? async () => {
+        if (!window.confirm(t('Delete this item?'))) return
+        const items = selected.items.filter((item) => item.id !== panel.itemId)
+        if (await commit(boxes.map((box) => box.id === selected.id ? { ...box, items } : box))) openBox(selected.id)
+      } : undefined} />
+      {error && <p className="error" role="alert">{error}</p>}
+    </Modal>}
+    {panel?.kind === 'label' && selected && <Modal title={t('QR label')} close={() => openBox(selected.id)} back={() => openBox(selected.id)}><Label box={selected} /></Modal>}
   </>
 }
 

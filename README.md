@@ -15,3 +15,9 @@ The app uses browser storage. Moving to another device requires exporting and im
 ## GitHub Pages
 
 Under **Settings → Pages**, choose **GitHub Actions** as the source. The deployment workflow builds on pushes to `main` and can also be run manually from **Actions**.
+
+## Box catalog
+
+Open a box from the inventory or its QR label. Switch between grid and list, search its contents, and add items with photos, quantities, units, and notes. Equipment, documents, and consumables have optional fields specific to their type. Use the tag icon in the header to add or rename a category. Removing a custom category moves its boxes to Other.
+
+This version stores the catalog and compressed item photos in IndexedDB. The first load reads older browser inventories, and the next save writes the catalog format. Older JSON backups can still be imported. New backups include photos and custom categories. To open the same labels on another device with current data, export and import an updated backup there.

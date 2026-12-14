@@ -1,9 +1,35 @@
 export const categories = ['Home', 'Tech', 'Seasonal', 'Hobbies', 'Documents', 'Other'] as const
 export type Category = typeof categories[number]
-export type Box = { id: string; name: string; location: string; category: Category; items: string[] }
-const storageKey = 'what-is-it-inventory-v1'
+export const itemTypes = ['General', 'Equipment', 'Document', 'Consumable'] as const
+export type ItemType = typeof itemTypes[number]
+export const typeFields = {
+  General: [],
+  Equipment: ['Model', 'Serial number'],
+  Document: ['Document year', 'Reference number'],
+  Consumable: ['Expiry date', 'Lot number'],
+} as const
+export type DetailKey = typeof typeFields[ItemType][number]
 
-export const examples: Box[] = [
+export type Item = {
+  id: string
+  name: string
+  quantity: number
+  unit: string
+  note: string
+  photo: string
+  type: ItemType
+  details: Partial<Record<DetailKey, string>>
+}
+export type Box = { id: string; name: string; location: string; category: string; note: string; items: Item[] }
+export type Inventory = { boxes: Box[]; categories: string[] }
+const storageKey = 'what-is-it-inventory-v1'
+const invalid = 'This file contains an invalid box or a duplicate label.'
+
+export function newItem(name = ''): Item {
+  return { id: crypto.randomUUID(), name, quantity: 1, unit: '', note: '', photo: '', type: 'General', details: {} }
+}
+
+const examples = [
   { id: 'DEMO01', name: 'Weekend gear', location: 'Hall closet · Top shelf', category: 'Hobbies', items: ['Camping lantern', 'Picnic blanket', 'Travel mugs', 'Rain ponchos'] },
   { id: 'DEMO02', name: 'Cables & chargers', location: 'Home office · Bottom drawer', category: 'Tech', items: ['USB-C cables', 'Power adapters', 'HDMI cable'] },
   { id: 'DEMO03', name: 'Holiday decor', location: 'Storage room · Shelf 2', category: 'Seasonal', items: ['String lights', 'Ornaments', 'Gift wrap', 'Ribbon', 'Gift tags'] },
@@ -13,33 +39,105 @@ export function validSerial(id: string) {
   return /^[A-Z0-9-]{3,40}$/.test(id)
 }
 
-export function parseBackup(raw: string): Box[] {
+function record(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+export function validCategory(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= 40
+}
+
+function isItemType(value: unknown): value is ItemType {
+  return itemTypes.some((type) => type === value)
+}
+
+function parseItem(value: unknown, index: number): Item {
+  if (typeof value === 'string' && value.trim()) return { ...newItem(value), id: 'legacy-' + index }
+  if (!record(value) || typeof value.id !== 'string' || !value.id ||
+      typeof value.name !== 'string' || !value.name.trim() ||
+      typeof value.quantity !== 'number' || !Number.isFinite(value.quantity) || value.quantity <= 0 ||
+      typeof value.unit !== 'string' || typeof value.note !== 'string' ||
+      typeof value.photo !== 'string' || (value.photo && !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(value.photo)) ||
+      !isItemType(value.type) || !record(value.details)) throw new Error(invalid)
+  const details: Item['details'] = {}
+  for (const key of typeFields[value.type]) {
+    const field = value.details[key]
+    if (typeof field === 'string' && field) details[key] = field
+  }
+  return { id: value.id, name: value.name, quantity: value.quantity, unit: value.unit, note: value.note,
+    photo: value.photo, type: value.type, details }
+}
+
+export function parseBackup(raw: string): Inventory {
   const data: unknown = JSON.parse(raw)
-  if (!Array.isArray(data)) throw new Error('Choose an inventory backup in JSON format.')
+  const source: unknown = Array.isArray(data) ? data : record(data) ? data.boxes : null
+  if (!Array.isArray(source)) throw new Error('Choose an inventory backup in JSON format.')
+  const savedCategories = !Array.isArray(data) && record(data) ? data.categories : []
+  if (!Array.isArray(savedCategories) || !savedCategories.every(validCategory)) throw new Error(invalid)
   const seen = new Set<string>()
-  return data.map((box) => {
-    if (!box || typeof box.id !== 'string' || !validSerial(box.id) || seen.has(box.id) ||
+  const boxes = source.map((box): Box => {
+    if (!record(box) || typeof box.id !== 'string' || !validSerial(box.id) || seen.has(box.id) ||
         typeof box.name !== 'string' || !box.name.trim() || typeof box.location !== 'string' ||
-        !categories.includes(box.category) || !Array.isArray(box.items) ||
-        !box.items.every((item: unknown) => typeof item === 'string' && item.trim())) {
-      throw new Error('This file contains an invalid box or a duplicate label.')
-    }
+        !validCategory(box.category) || !Array.isArray(box.items) ||
+        (box.note !== undefined && typeof box.note !== 'string')) throw new Error(invalid)
     seen.add(box.id)
-    return { id: box.id, name: box.name, location: box.location, category: box.category, items: box.items }
+    const items = box.items.map(parseItem)
+    if (new Set(items.map((item) => item.id)).size !== items.length) throw new Error(invalid)
+    return { id: box.id, name: box.name, location: box.location, category: box.category, note: box.note ?? '', items }
+  })
+  const custom = [...new Set([...savedCategories, ...boxes.map((box) => box.category)])]
+    .filter((name) => !categories.some((category) => category === name))
+  return { boxes, categories: custom }
+}
+
+function database(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('what-is-it', 1)
+    request.onupgradeneeded = () => request.result.createObjectStore('inventory')
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+    request.onblocked = () => reject(new Error('Inventory database is blocked'))
   })
 }
 
-export function loadBoxes(): Box[] {
+export async function loadInventory(): Promise<Inventory> {
+  const db = await database()
   try {
-    const raw = localStorage.getItem(storageKey)
-    return raw === null ? examples : parseBackup(raw)
-  } catch {
-    return examples
-  }
+    const raw = await new Promise<string | undefined>((resolve, reject) => {
+      const request = db.transaction('inventory').objectStore('inventory').get('current')
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    return parseBackup(raw ?? localStorage.getItem(storageKey) ?? JSON.stringify(examples))
+  } finally { db.close() }
 }
 
-export function saveBoxes(boxes: Box[]) {
-  localStorage.setItem(storageKey, JSON.stringify(boxes))
+export async function saveInventory(inventory: Inventory): Promise<void> {
+  const db = await database()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction('inventory', 'readwrite')
+      transaction.oncomplete = () => resolve()
+      transaction.onabort = () => reject(transaction.error)
+      transaction.objectStore('inventory').put(JSON.stringify(inventory), 'current')
+    })
+  } finally { db.close() }
+}
+
+export async function compressPhoto(file: File): Promise<string> {
+  const image = await createImageBitmap(file)
+  try {
+    const scale = Math.min(1, 900 / Math.max(image.width, image.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(image.width * scale))
+    canvas.height = Math.max(1, Math.round(image.height * scale))
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Canvas unavailable')
+    context.fillStyle = '#fff'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL('image/jpeg', .78)
+  } finally { image.close() }
 }
 
 export function labelUrl(id: string) {
