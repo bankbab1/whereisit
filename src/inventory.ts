@@ -15,6 +15,7 @@ export type Item = {
   name: string
   quantity: number
   unit: string
+  description: string
   note: string
   photo: string
   type: ItemType
@@ -26,7 +27,7 @@ const storageKey = 'what-is-it-inventory-v1'
 const invalid = 'This file contains an invalid box or a duplicate label.'
 
 export function newItem(name = ''): Item {
-  return { id: crypto.randomUUID(), name, quantity: 1, unit: '', note: '', photo: '', type: 'General', details: {} }
+  return { id: crypto.randomUUID(), name, quantity: 1, unit: '', description: '', note: '', photo: '', type: 'General', details: {} }
 }
 
 const examples = [
@@ -57,6 +58,7 @@ function parseItem(value: unknown, index: number): Item {
       typeof value.name !== 'string' || !value.name.trim() ||
       typeof value.quantity !== 'number' || !Number.isFinite(value.quantity) || value.quantity <= 0 ||
       typeof value.unit !== 'string' || typeof value.note !== 'string' ||
+      (value.description !== undefined && typeof value.description !== 'string') ||
       typeof value.photo !== 'string' || (value.photo && !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(value.photo)) ||
       !isItemType(value.type) || !record(value.details)) throw new Error(invalid)
   const details: Item['details'] = {}
@@ -64,7 +66,7 @@ function parseItem(value: unknown, index: number): Item {
     const field = value.details[key]
     if (typeof field === 'string' && field) details[key] = field
   }
-  return { id: value.id, name: value.name, quantity: value.quantity, unit: value.unit, note: value.note,
+  return { id: value.id, name: value.name, quantity: value.quantity, unit: value.unit, description: value.description ?? '', note: value.note,
     photo: value.photo, type: value.type, details }
 }
 

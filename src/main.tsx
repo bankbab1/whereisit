@@ -9,13 +9,13 @@ import '@fontsource/ibm-plex-sans-thai/500.css'
 import '@fontsource/ibm-plex-sans-thai/600.css'
 import '@fontsource/ibm-plex-sans-thai/700.css'
 import { Dropdown } from './Dropdown'
-import { Contents, ItemForm } from './Contents'
+import { Contents, ItemDetails, ItemForm } from './Contents'
 import { CategoryManager } from './CategoryManager'
 import { LanguageContext, savedLanguage, useCopy, type Language, type Message } from './i18n'
 import './style.css'
 
 const icons = { Home: Archive, Tech: Cable, Seasonal: Sparkles, Hobbies: Tent, Documents: Archive, Other: BoxIcon }
-type Panel = { kind: 'box' | 'edit' | 'label'; id: string } | { kind: 'new'; id?: string } | { kind: 'scan' | 'data' | 'categories' } | { kind: 'item'; id: string; itemId?: string }
+type Panel = { kind: 'box' | 'edit' | 'label'; id: string } | { kind: 'new'; id?: string } | { kind: 'scan' | 'data' | 'categories' } | { kind: 'item'; id: string; itemId?: string } | { kind: 'item-details'; id: string; itemId: string }
 
 function Modal({ title, close, back, children }: { title: string; close: () => void; back?: () => void; children: ReactNode }) {
   const { t } = useCopy()
@@ -207,9 +207,10 @@ function Inventory({ setLanguage }: { setLanguage: (language: Language) => void 
   }, [])
   const needles = query.trim().toLocaleLowerCase().split(/\s+/)
   const visible = boxes.filter((box) => (category === 'All' || category === box.category) &&
-    needles.every((word) => [box.name, box.location, box.category, categoryLabel(box.category), box.id, box.note, ...box.items.flatMap((item) => [item.name, item.note])].join(' ').toLocaleLowerCase().includes(word)))
+    needles.every((word) => [box.name, box.location, box.category, categoryLabel(box.category), box.id, box.note, ...box.items.flatMap((item) => [item.name, item.description, item.note, ...Object.values(item.details)])].join(' ').toLocaleLowerCase().includes(word)))
   const routeId = panel && 'id' in panel ? panel.id : readLabel(location.href)
   const selected = boxes.find((box) => box.id === routeId)
+  const selectedItem = panel && 'itemId' in panel ? selected?.items.find((item) => item.id === panel.itemId) : undefined
   useEffect(() => { window.scrollTo(0, 0) }, [selected?.id])
 
   function close() {
@@ -269,7 +270,7 @@ function Inventory({ setLanguage }: { setLanguage: (language: Language) => void 
     </div></header>
     {selected ? <Contents key={selected.id} box={selected} category={categoryLabel(selected.category)} back={close}
       add={() => setPanel({ kind: 'item', id: selected.id })}
-      edit={(item) => setPanel({ kind: 'item', id: selected.id, itemId: item.id })}
+      openItem={(item) => setPanel({ kind: 'item-details', id: selected.id, itemId: item.id })}
       editBox={() => setPanel({ kind: 'edit', id: selected.id })}
       label={() => setPanel({ kind: 'label', id: selected.id })} />
       : <main className="shell">
@@ -350,10 +351,21 @@ function Inventory({ setLanguage }: { setLanguage: (language: Language) => void 
       <CategoryManager custom={custom} busy={busy} save={changeCategory} />
       {error && <p className="error" role="alert">{error}</p>}
     </Modal>}
-    {panel?.kind === 'item' && selected && <Modal title={t(panel.itemId ? 'Edit item' : 'Add item')} close={() => openBox(selected.id)}>
-      <ItemForm item={selected.items.find((item) => item.id === panel.itemId)} busy={busy} save={async (item) => {
+    {panel?.kind === 'item-details' && selected && selectedItem && <Modal title={selectedItem.name} close={() => openBox(selected.id)}>
+      <ItemDetails item={selectedItem} edit={() => setPanel({ ...panel, kind: 'item' })} />
+    </Modal>}
+    {panel?.kind === 'item' && selected && <Modal title={t(panel.itemId ? 'Edit item' : 'Add item')} close={() => {
+      if (saving.current) return
+      if (selectedItem) {
+        setError('')
+        setPanel({ kind: 'item-details', id: selected.id, itemId: selectedItem.id })
+      } else openBox(selected.id)
+    }}>
+      <ItemForm item={selectedItem} busy={busy} save={async (item) => {
         const items = panel.itemId ? selected.items.map((entry) => entry.id === item.id ? item : entry) : [...selected.items, item]
-        if (await commit(boxes.map((box) => box.id === selected.id ? { ...box, items } : box))) openBox(selected.id)
+        if (await commit(boxes.map((box) => box.id === selected.id ? { ...box, items } : box))) {
+          setPanel({ kind: 'item-details', id: selected.id, itemId: item.id })
+        }
       }} remove={panel.itemId ? async () => {
         if (!window.confirm(t('Delete this item?'))) return
         const items = selected.items.filter((item) => item.id !== panel.itemId)

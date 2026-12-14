@@ -1,15 +1,15 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowLeft, Camera, ImagePlus, LayoutGrid, List, MapPin, Package, Pencil, Plus, QrCode, Search } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Camera, ImagePlus, LayoutGrid, List, MapPin, Package, Pencil, Plus, QrCode, Search } from 'lucide-react'
 import { Dropdown } from './Dropdown'
 import { useCopy } from './i18n'
 import { compressPhoto, itemTypes, newItem, typeFields, type Box, type Item } from './inventory'
 
-export function Contents({ box, category, back, add, edit, editBox, label }: {
+export function Contents({ box, category, back, add, openItem, editBox, label }: {
   box: Box
   category: string
   back: () => void
   add: () => void
-  edit: (item: Item) => void
+  openItem: (item: Item) => void
   editBox: () => void
   label: () => void
 }) {
@@ -19,7 +19,7 @@ export function Contents({ box, category, back, add, edit, editBox, label }: {
     catch { return 'grid' }
   })
   const [query, setQuery] = useState('')
-  const visible = box.items.filter((item) => [item.name, item.note, item.unit, t(item.type), ...Object.values(item.details)]
+  const visible = box.items.filter((item) => [item.name, item.description, item.note, item.unit, t(item.type), ...Object.values(item.details)]
     .join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
   function changeView(next: 'grid' | 'list') {
     setView(next)
@@ -48,12 +48,29 @@ export function Contents({ box, category, back, add, edit, editBox, label }: {
           <button aria-label={t('List')} aria-pressed={view === 'list'} onClick={() => changeView('list')}><List size={19} /></button>
         </div>
       </div>}
-      {visible.length ? <div className={'item-catalog ' + view}>{visible.map((item) => <button className="item-card" key={item.id} onClick={() => edit(item)}>
+      {visible.length ? <div className={'item-catalog ' + view}>{visible.map((item) => <button className="item-card" key={item.id} onClick={() => openItem(item)}>
         <span className="item-picture">{item.photo ? <img loading="lazy" src={item.photo} alt="" /> : <Package aria-hidden="true" size={30} strokeWidth={1.5} />}</span>
-        <span className="item-copy"><strong>{item.name}</strong><span>{item.quantity.toLocaleString(lang)}{item.unit && ' ' + item.unit}{item.type !== 'General' && ' · ' + t(item.type)}</span>{item.note && <span className="item-note-preview">{item.note}</span>}</span>
+        <span className="item-copy"><strong>{item.name}</strong><span>{item.quantity.toLocaleString(lang)}{item.unit && ' ' + item.unit}{item.type !== 'General' && ' · ' + t(item.type)}</span>{(item.description || item.note) && <span className="item-note-preview">{item.description || item.note}</span>}<span className="item-card-link">{t('View item details')}<ArrowRight size={14} /></span></span>
       </button>)}</div> : <div className="empty"><Package size={28} /><p>{query ? t('No matching items') : t('No items added yet.')}</p></div>}
     </section>
   </main>
+}
+
+export function ItemDetails({ item, edit }: { item: Item; edit: () => void }) {
+  const { t, lang } = useCopy()
+  return <div className="form item-details">
+    {item.photo && <img className="item-detail-photo" src={item.photo} alt={item.name} />}
+    <dl className="item-specs">
+      <div><dt>{t('Quantity')}</dt><dd>{item.quantity.toLocaleString(lang)}{item.unit && ' ' + item.unit}</dd></div>
+      <div><dt>{t('Item type')}</dt><dd>{t(item.type)}</dd></div>
+      {typeFields[item.type].map((field) => item.details[field] && <div key={field}>
+        <dt>{t(field)}</dt><dd>{item.details[field]}</dd>
+      </div>)}
+    </dl>
+    {item.description && <div><h3>{t('Item description')}</h3><p>{item.description}</p></div>}
+    {item.note && <div><h3>{t('Item note')}</h3><p>{item.note}</p></div>}
+    <button className="button primary" onClick={edit}><Pencil size={16} />{t('Edit item')}</button>
+  </div>
 }
 
 export function ItemForm({ item, save, remove, busy }: { item?: Item; save: (item: Item) => Promise<void>; remove?: () => Promise<void>; busy: boolean }) {
@@ -89,7 +106,7 @@ export function ItemForm({ item, save, remove, busy }: { item?: Item; save: (ite
       if (value) details[field] = value
     }
     await save({ ...draft, name, details, quantity: Number(data.get('quantity')), unit: String(data.get('unit')).trim(),
-      note: String(data.get('note')).trim() })
+      description: String(data.get('description')).trim(), note: String(data.get('note')).trim() })
   }
 
   return <form className="form" onSubmit={submit}>
@@ -118,6 +135,7 @@ export function ItemForm({ item, save, remove, busy }: { item?: Item; save: (ite
     <div className="item-fields" key={draft.type}>
       {typeFields[draft.type].map((field) => <label key={field}>{t(field)}<input name={field} type={field === 'Expiry date' ? 'date' : 'text'} defaultValue={draft.details[field]} maxLength={100} /></label>)}
     </div>
+    <label>{t('Item description')}<textarea name="description" maxLength={800} rows={3} defaultValue={draft.description} placeholder={t('e.g. USB-C to USB-C, 2 m, 100 W')} /></label>
     <label>{t('Item note')}<textarea name="note" maxLength={400} rows={2} defaultValue={draft.note} /></label>
     <div className="modal-actions">{remove && <button type="button" className="danger" disabled={busy || photoBusy} onClick={() => void remove()}>{t('Delete item')}</button>}<button className="button primary" disabled={busy || photoBusy}>{t('Save item')}</button></div>
   </form>

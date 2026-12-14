@@ -228,3 +228,9 @@ dialog::backdrop { background: #120b2480; animation: dim-in var(--motion) both; 
   .header-actions { gap: 1px; }
   .languages button { min-width: 38px; }
 }
+.item-card-link { color: var(--accent-text); font-weight: 600; display: flex; align-items: center; gap: 5px; margin-top: 2px; }
+.item-detail-photo { width: 100%; max-height: 230px; object-fit: contain; border-radius: 12px; background: var(--row); }
+.item-specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; background: var(--row); padding: 12px; border-radius: 12px; overflow-wrap: anywhere; }
+.item-specs dt { color: var(--muted); font-size: 12px; }
+.item-specs dd, .item-details h3 { font-weight: 600; }
+.item-details p { white-space: pre-wrap; overflow-wrap: anywhere; }
