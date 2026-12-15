@@ -1,31 +1,282 @@
-# What is it
+# Whereisit
 
-A QR label inventory for storage boxes. Built with React, Vite, TypeScript, and Tailwind CSS.
+**จัดของเป็นที่ หาของเจอได้ทุกเมื่อ — สติกเกอร์ QR เชื่อมกล่องจริงกับรายการสิ่งของในเว็บแอป**
 
-- Run `npm ci` and `npm run dev` to start locally.
-- Run `npm run build` for the production build.
-- Boxes are stored in this browser. Printed QR labels open the same box in this browser. Export and import a backup to use the inventory on another device.
+Whereisit (ชื่อเดิมที่ยังปรากฏในบางส่วนของ UI/โค้ด: What is it) เป็นแอปจัดเก็บและค้นหาสิ่งของ โดยติด QR ที่กล่อง ตู้ หรือพื้นที่จัดเก็บ แล้วเปิดดูได้ว่าข้างในมีอะไร อยู่ที่ไหน มีรูป รายละเอียด และโน้ตอะไรบ้าง โดยไม่ต้องเปิดค้นทุกกล่อง
 
-## QR label workflow
+Repository: [bankbab1/whereisit](https://github.com/bankbab1/whereisit)
 
-Create a box and download or print its QR label. The link contains the stable box serial, so editing the inventory never requires reprinting. An unrecognized serial can be assigned to a new box from the scan screen. You can scan with the camera, upload a QR image, or enter a serial or link.
+เอกสารนี้รวมแนวคิดผลิตภัณฑ์ requirements และทิศทางพัฒนาจากการคุยในโปรเจกต์ ณ 15 ธันวาคม 2026 โดยแยก **ความสามารถปัจจุบัน**, **เป้าหมายผลิตภัณฑ์**, และ **เรื่องที่ยังต้องตัดสินใจ** ออกจากกัน รายการใน roadmap ไม่ได้หมายความว่าเปิดใช้งานแล้ว
 
-The app uses browser storage. Moving to another device requires exporting and importing a backup. Imports merge by serial and replace the details for matching serials.
+## 1. ปัญหาที่ต้องการแก้
 
-## GitHub Pages
+- เก็บของไว้นานแล้วจำไม่ได้ว่าอยู่กล่องไหน ตู้ไหน หรือชั้นไหน
+- เห็นกล่องแต่ไม่รู้ของข้างใน ต้องเปิดทีละกล่อง
+- รูป รายการของ และโน้ตกระจัดกระจาย แก้แล้วไม่ตรงกับป้ายที่พิมพ์ไว้
+- แอปคลังสินค้าขนาดใหญ่ซับซ้อนเกินไปสำหรับการจัดของทั่วไป
 
-Under **Settings → Pages**, choose **GitHub Actions** as the source. The deployment workflow builds on pushes to `main` and can also be run manually from **Actions**.
+เป้าหมายคือทำให้การบันทึกของง่ายพอที่จะใช้จริง และค้นหาเจอทั้งจากชื่อสิ่งของและจากการสแกนกล่อง
 
-## Box catalog
+## 2. แนวคิดหลักและขอบเขต
 
-Open a box from the inventory or its QR label. Switch between grid and list, search its contents, and add items with photos, quantities, units, and notes. Equipment, documents, and consumables have optional fields specific to their type. Use the tag icon in the header to add or rename a category. Removing a custom category moves its boxes to Other.
+### Physical label + editable digital contents
 
-This version stores the catalog and compressed item photos in IndexedDB. The first load reads older browser inventories, and the next save writes the catalog format. Older JSON backups can still be imported. New backups include photos and custom categories. To open the same labels on another device with current data, export and import an updated backup there.
+แต่ละป้ายมี **serial ถาวร** และ QR ที่ชี้ไปยัง URL ของป้ายนั้น รายการของ ชื่อกล่อง ตำแหน่ง รูป และโน้ตเปลี่ยนได้ โดยไม่ต้องพิมพ์ QR ใหม่ ตราบใดที่ URL ปลายทางยังใช้งานได้
 
-## Workspace navigation and item operations
+คำว่า “กล่อง” ในแอปใช้แทนหน่วยจัดเก็บได้ เช่น กล่องพลาสติก ลิ้นชัก ตู้ ชั้นวาง หรือกระเป๋า ส่วน location ใช้บอกตำแหน่งจริง เช่น “ห้องเก็บของ · ตู้ A · ชั้นบน”
 
-The desktop sidebar and mobile tabs provide box and all-item catalogs. Search across item names, descriptions, notes, model/serial details, boxes, and locations. Both catalogs support grid/list views, category and location filters, and sorting.
+### แนวคิดการขายสติกเกอร์
 
-Items can be duplicated or moved in one save to a destination box. Quick add creates multiple entries from one name per line. A notification offers one-step undo for saved changes, including deletions and imports. Imports show a preview and matching-box count before confirmation. Draft item and box forms ask before discarding edits.
+แนวคิดที่ต้องการต่อยอดคือผลิตสติกเกอร์ QR พร้อม serial ไม่ซ้ำขายเป็นชุด ผู้ซื้อสแกนป้าย เข้าสู่ระบบ และกดเพิ่ม/ผูก serial กับบัญชี จากนั้นตั้งชื่อกล่องและบันทึกของข้างในได้ทันที
 
-New installations start with an empty inventory. Existing inventories, photos, and QR serials continue to load. Saves detect conflicting writes from another browser tab and ask for a reload. Data remains device-local. Account login, shared ownership, and automatic cross-device synchronization require a backend and are outside this version.
+ประสบการณ์หลักควรเป็น **ติด → สแกน → ผูกป้าย → เพิ่มของ → ค้นหา/เปิดดู → แก้ไขได้เรื่อย ๆ**
+
+- สติกเกอร์เป็นตัวเชื่อมของจริงกับข้อมูล ไม่ต้องใส่รายการสิ่งของทั้งหมดลงบนป้าย
+- รองรับทั้งการเริ่มจากสร้างกล่องแล้วพิมพ์ป้ายเอง และเริ่มจากสแกนป้ายที่มีอยู่แล้ว
+- การผูกป้ายในเวอร์ชันปัจจุบันเป็นเพียงการเพิ่มกล่องในเบราว์เซอร์ ไม่ใช่หลักฐานความเป็นเจ้าของส่วนกลาง
+- โมเดลขายสติกเกอร์เป็นแนวคิดผลิตภัณฑ์ ส่วนราคา จำนวนป้ายต่อชุด และค่าบริการแอปยังไม่กำหนด
+
+## 3. ตัวอย่างการใช้งาน
+
+| สถานการณ์ | วิธีใช้ | ผลที่ต้องได้ |
+| --- | --- | --- |
+| ของใช้ในบ้าน | ติด QR กล่องสายชาร์จ เพิ่มรูป ชื่อ จำนวน และรุ่น | ค้นหา “USB-C” แล้วรู้ว่าต้องหยิบกล่องไหน |
+| ของตามฤดูกาล | แยกกล่องของปีใหม่/ของตกแต่ง ระบุตู้และชั้น | สแกนแล้วเห็นรายการโดยไม่เปิดกล่อง |
+| งานอดิเรก | เก็บอุปกรณ์แคมปิงหรือเครื่องมือเป็นกล่อง | ดูรูป โน้ต และย้ายรายการเมื่อเปลี่ยนที่เก็บ |
+| เอกสาร | ระบุชื่อแฟ้ม ปีเอกสาร และเลขอ้างอิง | ค้นหาจากรายละเอียดแล้วทราบตำแหน่ง |
+| ของใช้สิ้นเปลือง | บันทึกจำนวน หน่วย วันหมดอายุ และ lot | เปิดดูข้อมูลประกอบการหยิบหรือเติมของ |
+| ย้ายบ้าน/จัดห้อง | ทำรายการของก่อนปิดกล่อง แล้วบันทึกตำแหน่งใหม่ | ใช้ป้ายเดิมและอัปเดตข้อมูลแทนการพิมพ์ใหม่ |
+| ชุดสติกเกอร์ที่ซื้อมา | สแกน serial เข้าสู่ระบบ แล้วผูกกับบัญชี | ใช้ป้ายกับกล่องของตัวเองได้ในเวอร์ชันที่มี backend |
+
+ตัวอย่างเหล่านี้เป็นการจัดเก็บสิ่งของ ไม่ได้กำหนดให้มีระบบขายสินค้า บัญชี หรือ WMS เต็มรูปแบบ
+
+## 4. สถานะและลำดับการพัฒนา
+
+| ส่วน | สถานะ/ขอบเขต |
+| --- | --- |
+| React web app และคลังกล่อง/สิ่งของ | มีในโค้ดปัจจุบัน |
+| QR scan/generate, serial และป้ายพิมพ์ | มีในโค้ดปัจจุบัน |
+| รูป หมวดหมู่ ประเภทของ โน้ต และ TH/EN | มีในโค้ดปัจจุบัน |
+| ค้นหาข้ามกล่อง ย้าย/ทำสำเนา เพิ่มหลายรายการ และ UX ป้องกันข้อมูลหาย | มีใน working tree ปัจจุบัน บางส่วนยังเป็นงานที่ไม่ได้ commit ก่อนอัปเดตเอกสารนี้ |
+| เก็บข้อมูลใน IndexedDB และย้ายเครื่องด้วย JSON | วิธีทำงานปัจจุบัน |
+| Login, ownership ส่วนกลาง และ sync ข้ามเครื่อง | เป้าหมายระยะถัดไป ยังไม่มี backend |
+| ผลิต/ขายชุด QR sticker และบริหาร serial | แนวคิดธุรกิจที่ต้องพัฒนาต่อ |
+
+## 5. Functional requirements: คลังกล่องและสิ่งของ
+
+### 5.1 กล่องและตำแหน่ง
+
+- สร้าง แก้ไข และลบกล่อง พร้อมยืนยันก่อนลบกล่องและของภายใน
+- เก็บ serial, ชื่อกล่อง, ตำแหน่ง, หมวดหมู่, โน้ต และรายการของ
+- เปลี่ยนชื่อหรือรายละเอียดกล่องได้โดย serial และ QR เดิมยังใช้ได้
+- เปิดหน้ากล่องเพื่อดูรายการของ และย้อนกลับไปคลังได้ง่าย
+- เริ่มติดตั้งใหม่ด้วยคลังว่าง ไม่ใส่ข้อมูลตัวอย่างปะปนกับของจริง
+- location ปัจจุบันเป็นข้อความ ไม่ใช่ master แบบลำดับอาคาร/ห้อง/ชั้น
+
+### 5.2 รายการสิ่งของ
+
+- เพิ่ม แก้ไข ดูรายละเอียด และลบสิ่งของเป็นรายชิ้น
+- เก็บชื่อ จำนวน หน่วย คำอธิบาย โน้ต รูป ประเภท และรายละเอียดเฉพาะประเภท
+- ถ่ายรูปจากอุปกรณ์หรือเลือกรูปที่มีอยู่ เปลี่ยน/ลบรูปได้
+- ย่อรูปก่อนจัดเก็บเพื่อลดพื้นที่และขนาดไฟล์สำรอง
+- เพิ่มหลายรายการแบบหนึ่งชื่อ/หนึ่งบรรทัดได้
+- ทำสำเนารายการ และย้ายไปกล่องอื่นโดยบันทึกการนำออก/เพิ่มเข้าพร้อมกัน
+- โน้ตกล่องและโน้ตรายชิ้นแยกกัน; คำขอ “comments” ปัจจุบันใช้เป็นโน้ต ยังไม่มี discussion thread หรือผู้เขียนหลายคน
+
+| ประเภท | รายละเอียดเพิ่มเติม |
+| --- | --- |
+| General / ของทั่วไป | ข้อมูลพื้นฐาน |
+| Equipment / อุปกรณ์ | Model, Serial number |
+| Document / เอกสาร | Document year, Reference number |
+| Consumable / ของใช้สิ้นเปลือง | Expiry date, Lot number |
+
+วันหมดอายุและ lot ปัจจุบันเป็นข้อมูลประกอบ ยังไม่มีการแจ้งเตือนหรือตัดสต็อกอัตโนมัติ
+
+### 5.3 Category master
+
+- มีหมวดเริ่มต้น: Home, Tech, Seasonal, Hobbies, Documents, Other พร้อมคำแปลไทย
+- เพิ่ม เปลี่ยนชื่อ และลบหมวดที่สร้างเองได้ โดยชื่อไม่ว่างและไม่ซ้ำ
+- เมื่อลบหมวด custom ให้ย้ายกล่องในหมวดนั้นไป Other
+- ปัจจุบันหมวดถูกกำหนดที่กล่อง; ประเภทสิ่งของเป็นอีกข้อมูลหนึ่ง ไม่ใช่หมวด custom รายชิ้น
+
+### 5.4 การค้นหาและเลือกดู
+
+- มีคลังกล่องและหน้าสิ่งของทั้งหมดสำหรับค้นหาข้ามกล่อง
+- ค้นหาชื่อกล่อง/สิ่งของ ตำแหน่ง รายละเอียด โน้ต และข้อมูลอย่างรุ่น/serial ได้
+- หน้าคลังกล่องค้นหาจาก serial ป้ายและหมวดได้ด้วย
+- ค้นหาในกล่องเฉพาะใบได้
+- สลับ grid/card แบบดูภาพคล้าย POS/QR ordering และ list สำหรับไล่อ่านข้อมูล
+- กรองตามหมวดและตำแหน่ง; เรียงตามชื่อ จำนวน หรือการเพิ่มรายการตามที่แต่ละหน้ารองรับ
+- แสดงจำนวนกล่อง สิ่งของ และตำแหน่ง รวมถึง empty state และผลค้นหาไม่พบ
+- การเรียง “เพิ่มล่าสุด” ปัจจุบันอิงลำดับข้อมูล ยังไม่มี timestamp/audit history รายการ
+
+## 6. Functional requirements: QR และ serial
+
+### เส้นทางสร้างกล่องก่อน
+
+1. เพิ่มกล่องและรายละเอียด
+2. ระบบสร้าง serial ให้กล่อง
+3. เปิดหน้าป้าย QR ดาวน์โหลด PNG พิมพ์ หรือคัดลอกลิงก์
+4. ติดป้ายบนกล่อง แล้วสแกนเพื่อเปิดรายละเอียด
+5. แก้รายการของได้โดยไม่เปลี่ยน serial
+
+### เส้นทางเริ่มจากป้าย
+
+1. สแกน QR ผ่านกล้อง หรือเลือกรูป QR หรือกรอก serial/ลิงก์
+2. ถ้าพบกล่อง ให้เปิดรายละเอียด
+3. ถ้าไม่พบ ให้แสดงสถานะชัดเจนและเสนอเพิ่มกล่องสำหรับ serial นี้ หรือนำเข้า backup
+4. ในผลิตภัณฑ์แบบมีบัญชี ต้องตรวจ ownership ก่อนอนุญาตให้ claim (ดูหัวข้อถัดไป)
+
+### ข้อกำหนดทางเทคนิคปัจจุบัน
+
+- URL ใช้ hash เช่น `https://<host>/<app-path>/#box=ABC123` เหมาะกับ static hosting
+- Serial ยอมรับตัวพิมพ์ใหญ่ A–Z ตัวเลข และขีดกลาง ความยาว 3–40 ตัว
+- QR เก็บ URL/serial ไม่ได้ฝังรายการของหรือรูปไว้ภายใน
+- ดาวน์โหลด PNG และพิมพ์ป้ายพร้อมชื่อกล่อง/serial ได้
+- ถ้ากล้องใช้งานไม่ได้ ต้องยังมีช่องทางกรอกรหัสและเลือกรูป
+- การเปลี่ยน origin/path ของแอปทำให้ URL บนป้ายเดิมไม่ย้ายตามเอง ก่อนผลิตป้ายจริงต้องเลือก URL ที่ดูแลระยะยาว
+
+## 7. เป้าหมายระยะถัดไป: บัญชีและสิทธิ์ของป้าย
+
+ส่วนนี้เป็น requirements สำหรับแนวคิดสติกเกอร์พร้อมบัญชี ยังไม่ใช่ความสามารถปัจจุบัน
+
+- ผู้ใช้เข้าสู่ระบบก่อน claim ป้าย และกลับมาดูคลังของตัวเองได้
+- มีทะเบียน serial ส่วนกลางแยกจากข้อมูลกล่อง เพื่อรองรับป้ายที่ผลิตไว้แต่ยังไม่มีเจ้าของ
+- ตรวจว่าป้ายมีอยู่จริง ยังไม่ถูก claim และผู้ใช้มีสิทธิ์ดำเนินการ
+- Claim ต้องทำแบบ atomic เพื่อไม่ให้บัญชีสองคนผูกป้ายเดียวกันพร้อมกัน
+- แยกสถานะป้ายใหม่ ป้ายของตน ป้ายของผู้อื่น และรหัสไม่ถูกต้อง
+- สแกนป้ายของผู้อื่นต้องไม่เปิดเผยรายการส่วนตัวหรือยึด ownership ได้เพียงเพราะรู้ URL
+- กำหนดวิธีพิสูจน์สิทธิ์ claim เช่น activation secret แยกจาก serial ก่อนขายจริง; วิธีสุดท้ายยังไม่เลือก
+- เก็บข้อมูลกล่อง สิ่งของ และรูปบน backend เพื่อเปิดข้อมูลล่าสุดจากอุปกรณ์อื่นได้หลัง login
+- ต้องมี authorization ฝั่ง server; การซ่อนปุ่มใน UI ไม่เพียงพอ
+- ลบกล่องไม่ควรปล่อยให้คนอื่น claim ป้ายเดิมโดยอัตโนมัติ ต้องกำหนดนโยบาย reuse/release/transfer ให้ชัด
+- ออกแบบการย้ายข้อมูลจากคลัง local ไปบัญชี พร้อม preview และตรวจ serial ชนกัน
+
+ผู้ให้บริการ login, backend, database, image storage, การแชร์กับครอบครัว/ทีม และวิธีโอนป้ายยังต้องตัดสินใจ ไม่ถือว่าตกลงเลือกบริการใดแล้ว
+
+## 8. UX/UI requirements
+
+- Modern minimal โทนสอดคล้องกับ Workfit ใช้ไอคอน motion ที่พอดี และ chevron บอกการเปิดเมนู/ไปต่อ
+- หน้ากล่อง สิ่งของ ฟอร์ม dropdown และปุ่มต้องใช้รูปแบบเดียวกันทั้งแอป
+- Mobile-first และ responsive บนมือถือ แท็บเล็ต และ desktop
+- Desktop มี sidebar; มือถือมี navigation ที่ไม่บังรายการหรือปุ่มสำคัญ
+- รองรับภาษาไทย/อังกฤษ เปลี่ยนภาษาได้และจำค่าที่เลือก
+- ใช้ grid/card เห็นรูปชัด และ list เมื่อผู้ใช้ต้องการอ่านข้อมูลจำนวนมาก
+- Dropdown, modal และฟอร์มไม่ล้น viewport; ยังเลื่อนและใช้งานได้เมื่อเปิด keyboard
+- ใช้ dialog/modal ในแอปแทน native alert/confirm
+- เตือนก่อนทิ้งฟอร์มที่แก้แล้วยังไม่บันทึก และยืนยันการลบ
+- แสดง loading, saving, success และ error ชัดเจน พร้อมป้องกันส่งซ้ำขณะบันทึก
+- มี undo หนึ่งขั้นสำหรับการบันทึกล่าสุด รวมถึงลบและนำเข้า
+- คำขอเดิมต้องการลด pull-to-refresh/zoom ที่รบกวนการใช้งาน: ปัจจุบันมี overscroll guard แต่ยังอนุญาต pinch zoom; การปิด zoom ทั้งหมดจึงยังไม่ใช่สถานะที่ทำเสร็จ
+- ปุ่มไอคอนต้องมีชื่อที่เข้าถึงได้ รองรับ focus/keyboard และไม่ใช้สีเพียงอย่างเดียวในการบอกสถานะ
+
+## 9. ข้อมูล การสำรอง และข้อจำกัดปัจจุบัน
+
+แอปปัจจุบันเป็น client-only ไม่มี login, server database หรือ automatic cross-device sync
+
+- คลังและรูปเก็บใน IndexedDB ของ browser/origin ที่ใช้งาน
+- อ่านข้อมูลเก่าจาก localStorage และรองรับ JSON backup รูปแบบเก่า
+- รูปถูกแปลงเป็น JPEG ขนาดด้านยาวสูงสุด 900 px และเก็บเป็น data URL
+- Export JSON รวมกล่อง สิ่งของ รูป และหมวด custom
+- Import ตรวจรูปแบบ แสดง preview และจำนวนกล่องที่ serial ตรงกันก่อนยืนยัน
+- นำเข้าแบบ merge: กล่อง serial ตรงกันใช้รายละเอียดทั้งกล่องจากไฟล์ ส่วนกล่องอื่นคงเดิม ไม่ใช่ merge ราย field/รายชิ้น
+- ตรวจ revision ก่อน save เพื่อจับข้อมูลที่เปลี่ยนจากแท็บอื่น และให้ reload แทนเขียนทับ
+- ถ้าบันทึกไม่ได้ ต้องแจ้งผู้ใช้ ไม่แสดงว่าสำเร็จ
+- เปิด QR บนเครื่อง/เบราว์เซอร์ใหม่ต้อง import backup ก่อน จึงจะเห็นข้อมูลเดียวกัน
+- ป้ายที่เครื่องใหม่ไม่รู้จักไม่ได้แปลว่ายังไม่มีเจ้าของในโลกจริง
+- การล้าง site data หรือใช้ private browsing อาจทำให้ข้อมูลหาย; backup เป็นวิธีย้าย/กู้ข้อมูลปัจจุบัน
+- การเก็บ local ไม่ได้หมายความว่าไฟล์ backup ถูกเข้ารหัส ต้องดูแลไฟล์ที่มีข้อมูลส่วนตัวเอง
+- ยังไม่รับรอง offline app แบบติดตั้ง/PWA; การเก็บข้อมูล local ไม่ได้ทำให้ตัวหน้าเว็บโหลดได้โดยไม่มีเครือข่ายเสมอ
+
+### โครงสร้างข้อมูลปัจจุบัน
+
+| Entity | Fields สำคัญ |
+| --- | --- |
+| Inventory | boxes, custom categories, revision |
+| Box | id (serial ป้าย), name, location, category, note, items |
+| Item | id, name, quantity, unit, description, note, photo, type, details |
+
+ข้อมูลสำหรับเวอร์ชันบัญชี เช่น user/owner, label registry, claim status, timestamps และสิทธิ์เข้าถึง ยังต้องออกแบบ schema เพิ่ม
+
+## 10. แนวคิดธุรกิจและเรื่องที่ยังไม่กำหนด
+
+จุดเริ่มต้นคือขายชุด QR sticker ที่เชื่อมกับเว็บแอป ลูกค้าไม่ต้องออกแบบหรือสร้าง QR เอง และใช้ข้อมูลเดิมต่อได้เมื่อเปลี่ยนรายการในกล่อง
+
+ก่อนเปิดขายต้องตัดสินใจเรื่องต่อไปนี้:
+
+- ราคา จำนวนป้ายต่อแพ็ก ขนาด วัสดุ ความทนทาน และการจัดส่ง
+- ใช้แอปฟรีพร้อมสติกเกอร์ หรือมีแพ็กเกจ/ค่าบริการใด; ยังไม่มีข้อสรุปเรื่อง subscription
+- ขีดจำกัดกล่อง รูป พื้นที่จัดเก็บ และระยะเวลาให้บริการ
+- URL/โดเมนถาวร วิธีออก serial เป็น batch และการทดสอบสแกนหลังพิมพ์
+- วิธี activation, recovery, reuse และ transfer ป้าย
+- Provider สำหรับ login/backend และนโยบายข้อมูลส่วนบุคคล การลบบัญชี และ export ข้อมูล
+
+แนวคิด QR แบบอื่น เช่น dynamic price tag เป็นอีกโครงการหนึ่ง ไม่รวมเข้าขอบเขต Whereisit โดยอัตโนมัติ ส่วน AI จำแนกรูป, ระบบยืมคืน, reminder, payment และทีมหลายสิทธิ์ยังไม่ใช่ requirements ที่ยืนยันในรอบนี้
+
+## 11. Acceptance criteria สำหรับตรวจงาน
+
+### เวอร์ชัน local
+
+- [ ] สร้างกล่อง เพิ่มของพร้อมรูป/โน้ต แล้ว reload ข้อมูลยังอยู่
+- [ ] เปลี่ยนชื่อหรือของภายใน แล้ว QR เดิมเปิดกล่องเดิมได้
+- [ ] สแกนด้วยกล้อง เลือกรูป หรือกรอก serial/ลิงก์ได้ และมี fallback เมื่อกล้องถูกปฏิเสธ
+- [ ] QR ที่ไม่อยู่ในคลังมีทางเลือกเพิ่มกล่องหรือนำเข้า ไม่แสดงข้อมูลผิดกล่อง
+- [ ] ค้นหาสิ่งของข้ามกล่องแล้วเห็นกล่องและตำแหน่งที่เก็บ
+- [ ] เพิ่ม/เปลี่ยนชื่อ/ลบหมวด custom ได้ และลบแล้วกล่องย้ายไป Other
+- [ ] ย้ายของแล้วอยู่เฉพาะกล่องปลายทาง; ทำสำเนาแล้วไม่ทับรายการต้นฉบับ
+- [ ] Export แล้ว import ในเบราว์เซอร์อื่นได้ครบทั้งรูปและหมวด พร้อม preview ก่อนแทนกล่อง serial เดิม
+- [ ] ยกเลิกฟอร์มที่แก้แล้วมีคำเตือน; ลบมีการยืนยัน; undo กู้การเปลี่ยนแปลงล่าสุดได้
+- [ ] เมื่อมี save error หรือ revision conflict ไม่แจ้งสำเร็จผิด และผู้ใช้ทราบวิธีดำเนินการต่อ
+- [ ] TH/EN, grid/list, dropdown และ modal ใช้งานได้ทั้ง desktop/mobile รวมเมื่อ keyboard เปิด
+
+### ก่อนเปิดขายสติกเกอร์พร้อมบัญชี
+
+- [ ] Claim serial เดียวกันพร้อมกันได้เพียงบัญชีเดียว และป้องกัน claim โดยผู้ไม่มีสิทธิ์
+- [ ] สแกนจากอีกอุปกรณ์หลัง login แล้วเห็นข้อมูลล่าสุดของบัญชี
+- [ ] ผู้ไม่มีสิทธิ์อ่าน/แก้กล่องหรือรูปของผู้อื่นผ่าน URL/API ไม่ได้
+- [ ] มีวิธีกู้บัญชี จัดการป้ายเดิม ย้ายข้อมูล local และ export/delete ข้อมูลตามนโยบายที่กำหนด
+- [ ] ทดสอบป้ายจริงกับ URL ถาวร และแสดงเงื่อนไขบริการ/ราคาอย่างชัดเจน
+
+Checklist นี้เป็นเกณฑ์ตรวจรับ ไม่ใช่รายงานว่าทดสอบผ่านแล้วทั้งหมด
+
+## 12. Technology และโครงสร้างโปรเจกต์
+
+React + Vite + TypeScript + Tailwind CSS, Lucide icons, `qrcode` สำหรับสร้าง QR, `jsqr` สำหรับอ่าน QR และ IBM Plex Sans Thai สำหรับตัวอักษร
+
+| Path | หน้าที่ |
+| --- | --- |
+| `src/main.tsx` | App shell, navigation, catalogs, box forms, QR scan/label, backup และ item operations |
+| `src/Contents.tsx` | รายการในกล่อง รายละเอียด และฟอร์มสิ่งของ |
+| `src/CategoryManager.tsx` | จัดการหมวด custom |
+| `src/inventory.ts` | Data types, validation, IndexedDB, backup parsing, photo compression, serial/URL helpers |
+| `src/i18n.ts` | คำแปล TH/EN และ language preference |
+| `src/Dropdown.tsx` | Dropdown กลาง |
+| `src/Confirmation.tsx` | Confirmation dialogs และ scroll lock |
+| `src/ui.tsx` | UI components ที่ใช้ร่วมกัน |
+| `src/mobile.ts` | Viewport bounds และ overscroll guard |
+| `src/style.css` | Layout, components, responsive และ print styles |
+| `.github/workflows/pages.yml` | Build/deploy GitHub Pages |
+
+บางไฟล์ด้านบนเป็นส่วนของ working tree ที่มีอยู่ก่อนการอัปเดต README ครั้งนี้ และต้อง commit งานโค้ดนั้นแยกเพื่อให้ checkout ใหม่มีครบ
+
+### Run locally
+
+```bash
+npm ci
+npm run dev
+```
+
+### Build และ preview
+
+```bash
+npm run build
+npm run preview
+```
+
+`build` รัน TypeScript check แล้วสร้าง production bundle ปัจจุบันยังไม่มี test script อัตโนมัติใน `package.json` กล้องต้องใช้ secure context เช่น HTTPS หรือ localhost และได้รับ permission
+
+### GitHub Pages
+
+ที่ **Settings → Pages** เลือก **GitHub Actions** เป็น source Workflow ที่มีอยู่จะ build/deploy เมื่อ push ไป `main` หรือเรียกด้วยตนเองจาก **Actions** ได้ โดยผู้ใช้เป็นผู้จัดการการตั้งค่า/เรียก Actions ตามที่ตกลงไว้ ไม่มีการเปลี่ยน settings หรือสั่ง deploy เพิ่มในงานเขียนเอกสารนี้
+
+Vite ตั้ง `base: './'` และลิงก์ QR ใช้ hash route ก่อนผลิตป้ายจริงต้องตรวจ public URL และเส้นทาง deployment ให้คงที่
