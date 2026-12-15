@@ -9,10 +9,12 @@ import '@fontsource/ibm-plex-sans-thai/500.css'
 import '@fontsource/ibm-plex-sans-thai/600.css'
 import '@fontsource/ibm-plex-sans-thai/700.css'
 import { Dropdown } from './Dropdown'
+import { ConfirmationProvider, useConfirm, useDialogScrollLock } from './Confirmation'
 import { Contents, ItemDetails, ItemForm } from './Contents'
 import { CategoryManager } from './CategoryManager'
 import { CatalogCard, CatalogToolbar, EmptyState, PageHeading } from './ui'
 import { LanguageContext, savedLanguage, useCopy, type Language, type Message } from './i18n'
+import { installOverscrollGuard, installViewportBounds } from './mobile'
 import './style.css'
 
 const icons = { Home: Archive, Tech: Cable, Seasonal: Sparkles, Hobbies: Tent, Documents: Archive, Other: BoxIcon }
@@ -20,28 +22,21 @@ type Panel = { kind: 'move'; id: string; itemId: string } | { kind: 'box' | 'edi
 
 function Modal({ title, close, back, protect = false, children }: { title: string; close: () => void; back?: () => void; protect?: boolean; children: ReactNode }) {
   const { t } = useCopy()
+  const confirm = useConfirm()
   const dialog = useRef<HTMLDialogElement>(null)
   const dirty = useRef(false)
-  function requestClose() {
-    if (dirty.current && !window.confirm(t('Unsaved changes will be lost. Continue?'))) return
-    close()
+  useDialogScrollLock()
+  async function requestClose(action = close) {
+    if (dirty.current && !await confirm(t('Unsaved changes will be lost. Continue?'))) return
+    action()
   }
   useEffect(() => { dialog.current?.showModal() }, [])
-  useEffect(() => {
-    function beforeUnload(event: BeforeUnloadEvent) {
-      if (!protect || !dirty.current) return
-      event.preventDefault()
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', beforeUnload)
-    return () => window.removeEventListener('beforeunload', beforeUnload)
-  }, [protect])
   return <dialog ref={dialog} aria-label={title} onCancel={(event) => { event.preventDefault(); requestClose() }}
     onClick={(event) => { if (event.target === event.currentTarget) requestClose() }}>
     <div className="modal-body" onInput={() => { if (protect) dirty.current = true }} onClickCapture={(event) => {
       if (protect && (event.target as Element).closest('[data-dirty]')) dirty.current = true
     }}>
-      <div className="modal-heading">{back && <button className="icon-button" aria-label={t('Back to box')} onClick={() => { if (!dirty.current || window.confirm(t('Unsaved changes will be lost. Continue?'))) back() }}><ArrowLeft size={20} /></button>}<h2>{title}</h2><button className="icon-button" aria-label={t('Close')} onClick={requestClose}><X size={20} /></button></div>
+      <div className="modal-heading">{back && <button className="icon-button" aria-label={t('Back to box')} onClick={() => void requestClose(back)}><ArrowLeft size={20} /></button>}<h2>{title}</h2><button className="icon-button" aria-label={t('Close')} onClick={() => void requestClose()}><X size={20} /></button></div>
       {children}
     </div>
   </dialog>
@@ -186,10 +181,11 @@ function App() {
     document.documentElement.lang = language
     try { localStorage.setItem('what-is-it-language', language) } catch { /* Session preference still applies. */ }
   }, [language])
-  return <LanguageContext.Provider value={language}><Inventory setLanguage={setLanguage} /></LanguageContext.Provider>
+  return <LanguageContext.Provider value={language}><ConfirmationProvider><Inventory setLanguage={setLanguage} /></ConfirmationProvider></LanguageContext.Provider>
 }
 
 function Inventory({ setLanguage }: { setLanguage: (language: Language) => void }) {
+  const confirm = useConfirm()
   const { t, lang, count } = useCopy()
   const [inventory, setInventory] = useState<InventoryData | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
@@ -439,7 +435,7 @@ function Inventory({ setLanguage }: { setLanguage: (language: Language) => void 
         const next = selected ? boxes.map((box) => box.id === id ? { id, ...fields } : box) : [...boxes, { id, ...fields }]
         if (await commit(next)) openBox(id)
       }} onDelete={selected && (async () => {
-        if (window.confirm(t('Delete this box and its contents from your inventory?')) && await commit(boxes.filter((box) => box.id !== selected.id))) close()
+        if (await confirm(t('Delete this box and its contents from your inventory?'), true) && await commit(boxes.filter((box) => box.id !== selected.id))) close()
       })} />
       {error && <p className="error" role="alert">{error}</p>}
     </Modal>}
@@ -506,7 +502,7 @@ function Inventory({ setLanguage }: { setLanguage: (language: Language) => void 
           setPanel({ kind: 'item-details', id: selected.id, itemId: item.id })
         }
       }} remove={panel.itemId ? async () => {
-        if (!window.confirm(t('Delete this item?'))) return
+        if (!await confirm(t('Delete this item?'), true)) return
         const items = selected.items.filter((item) => item.id !== panel.itemId)
         if (await commit(boxes.map((box) => box.id === selected.id ? { ...box, items } : box))) openBox(selected.id)
       } : undefined} />
@@ -516,5 +512,8 @@ function Inventory({ setLanguage }: { setLanguage: (language: Language) => void 
     </div>
   </div>
 }
+
+installOverscrollGuard()
+installViewportBounds()
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useCopy } from './i18n'
+import { useConfirm } from './Confirmation'
 import { categories, validCategory } from './inventory'
 
 export function CategoryManager({ custom, busy, save }: {
@@ -9,6 +10,7 @@ export function CategoryManager({ custom, busy, save }: {
   save: (previous: string | null, next: string | null) => Promise<boolean>
 }) {
   const { t } = useCopy()
+  const confirm = useConfirm()
   const [editing, setEditing] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [invalid, setInvalid] = useState(false)
@@ -44,7 +46,7 @@ export function CategoryManager({ custom, busy, save }: {
         onClick={() => { setEditing(category); setName(category); setInvalid(false) }}><Pencil size={16} /></button>
       <button className="icon-button danger" disabled={busy} aria-label={t('Remove category') + ' · ' + category}
         onClick={async () => {
-          if (window.confirm(t('Remove this category? Its boxes will move to Other.')) && await save(category, null) && editing === category) {
+          if (await confirm(t('Remove this category? Its boxes will move to Other.'), true) && await save(category, null) && editing === category) {
             setEditing(null)
             setName('')
             setInvalid(false)

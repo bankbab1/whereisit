@@ -77,11 +77,6 @@ svg { flex-shrink: 0; }
 .dropdown-trigger { width: 100%; justify-content: space-between; padding-inline: 12px; white-space: nowrap; font-size: 14px; font-weight: 600; }
 .chevron { color: var(--muted); transition: transform var(--motion); }
 .dropdown-trigger[aria-expanded=true] .chevron { transform: rotate(180deg); }
-.dropdown-popup { position: absolute; z-index: 2; inset: calc(100% + 5px) 0 auto auto; min-width: max(100%, 160px); max-width: min(82vw, 280px); max-height: 268px; overflow: auto; padding: 4px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); box-shadow: var(--floating); opacity: 0; transform: translateY(-5px) scale(.98); pointer-events: none; transform-origin: top right; transition: opacity var(--motion), transform var(--motion); }
-.dropdown-popup[aria-hidden=false] { opacity: 1; transform: translateY(0) scale(1); pointer-events: auto; }
-.dropdown-popup [role=option] { min-height: 41px; border-radius: 8px; padding: 7px 9px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; cursor: pointer; overflow-wrap: anywhere; }
-.dropdown-popup [data-active=true] { background: var(--row); }
-.dropdown-popup [aria-selected=true] { color: var(--accent-text); font-weight: 600; }
 .icon-button { display: grid; place-items: center; min-width: 44px; min-height: 44px; border-radius: 10px; color: var(--muted); transition: background var(--motion); }
 .empty { display: grid; justify-items: center; gap: 7px; padding: 34px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; text-align: center; }
 .empty-icon { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 11px; color: var(--accent-text); background: var(--tint); margin-bottom: 3px; }
@@ -89,9 +84,9 @@ svg { flex-shrink: 0; }
 .empty p, .footer { color: var(--muted); font-size: 13px; }
 .footer { padding-block: 22px; }
 dialog { margin: auto; width: min(530px, calc(100% - 28px)); max-height: calc(100dvh - 28px); overflow: auto; border: 1px solid var(--line); border-radius: 22px; background: var(--surface); color: var(--ink); box-shadow: var(--floating); }
-dialog[open] { animation: sheet-in var(--motion) both; }
+dialog[open] { transform-origin: bottom center; animation: sheet-in var(--motion) both; }
 dialog::backdrop { background: #120b2480; animation: dim-in var(--motion) both; }
-@keyframes sheet-in { from { opacity: 0; transform: translateY(12px) scale(.985); } }
+@keyframes sheet-in { from { opacity: 0; transform: scale(.985); } }
 @keyframes dim-in { from { opacity: 0; } }
 .modal-body { padding: 20px; }
 .modal-heading { position: sticky; z-index: 3; top: 0; display: flex; align-items: center; gap: 10px; margin: -20px -20px 16px; padding: 14px 20px; background: var(--surface); border-bottom: 1px solid var(--line); }
@@ -101,7 +96,6 @@ dialog::backdrop { background: #120b2480; animation: dim-in var(--motion) both; 
 .form label:not(.file-button), .form-field { display: grid; gap: 5px; font-weight: 600; }
 .form textarea, .form input:not([type=file]), .form .dropdown-trigger { width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; background: var(--row); font-size: 16px; font-weight: 400; }
 .form textarea { min-height: 78px; resize: vertical; }
-.form .dropdown-popup { bottom: calc(100% + 5px); top: auto; transform-origin: bottom; }
 .modal-actions { position: sticky; z-index: 2; bottom: 0; display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 4px -20px -20px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--surface); }
 .modal-actions .primary { margin-left: auto; }
 .danger, .error { color: var(--danger); }
@@ -381,4 +375,109 @@ dialog::backdrop { background: #120b2480; animation: dim-in var(--motion) both; 
   #root > .app-shell { display: block; }
   .app-workspace > :not(dialog) { display: none; }
   dialog { box-shadow: none; }
+}
+
+/* Keep mobile gestures and overlays within their own scroll boundaries. */
+html, body {
+  overscroll-behavior-y: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body { overflow-x: clip; }
+dialog, .dropdown-menu { overscroll-behavior: contain; }
+.app-workspace, .page-heading-copy, .page-actions, .form, .form-field, .item-fields > *, .destination-list span {
+  min-width: 0;
+}
+.page-subtitle, .button, .destination-list strong, .destination-list small, .toast span, .print-label strong {
+  overflow-wrap: anywhere;
+}
+.page-actions, .confirmation-actions { max-width: 100%; }
+.button { max-width: 100%; white-space: normal; }
+.page-subtitle { flex-wrap: wrap; }
+.form input, .form textarea { min-width: 0; max-width: 100%; }
+dialog {
+  max-width: calc(100vw - 24px);
+  scroll-padding-block: 80px;
+}
+.dropdown-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 5px;
+  min-width: 0;
+  max-width: none;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--floating);
+  z-index: 20;
+  animation: menu-in var(--motion);
+}
+.dropdown-menu [role=option] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 9px 10px;
+  font-size: 14px;
+  line-height: 1.5;
+  cursor: pointer;
+  border-radius: 8px;
+}
+.dropdown-menu [role=option] span { min-width: 0; overflow-wrap: anywhere; }
+.dropdown-menu [data-active=true] { background: var(--row); }
+.dropdown-menu [aria-selected=true] { color: var(--accent-text); font-weight: 600; }
+@keyframes menu-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.confirmation {
+  margin: auto;
+  width: min(400px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  border-radius: 20px;
+}
+.confirmation-body { padding: 24px; }
+.confirmation-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--tint);
+  color: var(--accent-text);
+  margin-bottom: 16px;
+}
+.confirmation-icon.destructive { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, var(--surface)); }
+.confirmation h2 { font-size: 21px; font-weight: 600; margin-bottom: 8px; overflow-wrap: anywhere; }
+.confirmation p { font-size: 14px; line-height: 1.7; color: var(--muted); overflow-wrap: anywhere; }
+.confirmation-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; flex-wrap: wrap; }
+.destructive-button { background: #b62f41; color: #fff; }
+.destructive-button:hover { background: #982335; }
+@media (max-width: 740px), (hover: none) {
+  input:not([type=file]):not([type=hidden]), textarea, select,
+  .form input:not([type=file]), .form textarea, .catalog-toolbar .search input {
+    font-size: 16px;
+  }
+  .form input:not([type=file]), .form textarea { scroll-margin-block: 80px; }
+  .page-heading-row, .page-actions, .catalog-toolbar { min-width: 0; }
+  .modal-actions { flex-wrap: wrap; }
+}
+@media (max-width: 525px) {
+  dialog { width: 100%; max-width: 100%; padding-bottom: env(safe-area-inset-bottom); }
+  .confirmation { width: calc(100% - 32px); max-width: 400px; margin: auto; padding-bottom: 0; }
+  .confirmation-body { padding: 20px; }
+  .toast { bottom: max(14px, env(safe-area-inset-bottom)); }
+}
+html { scrollbar-gutter: stable; }
+@media screen {
+  dialog {
+    inset-block-start: var(--visible-top, 0px);
+    inset-block-end: max(0px, calc(100% - var(--visible-top, 0px) - var(--visible-height, 100dvh)));
+    max-height: calc(var(--visible-height, 100dvh) - 24px);
+  }
 }
