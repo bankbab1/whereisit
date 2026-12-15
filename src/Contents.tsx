@@ -5,11 +5,12 @@ import { useCopy } from './i18n'
 import { CatalogCard, CatalogToolbar, EmptyState, PageHeading } from './ui'
 import { compressPhoto, itemTypes, newItem, typeFields, type Box, type Item } from './inventory'
 
-export function Contents({ box, category, back, add, openItem, editBox, label }: {
+export function Contents({ box, category, back, add, bulk, openItem, editBox, label }: {
   box: Box
   category: string
   back: () => void
   add: () => void
+  bulk: () => void
   openItem: (item: Item) => void
   editBox: () => void
   label: () => void
@@ -36,7 +37,7 @@ export function Contents({ box, category, back, add, openItem, editBox, label }:
       </>} />
     {box.note && <div className="box-note"><strong>{t('Box note')}</strong><p>{box.note}</p></div>}
     <section aria-label={t('Contents')}>
-      <div className="section-heading"><h2>{t('Contents')}</h2><span className="muted" aria-live="polite">{count(visible.length, 'item')}</span></div>
+      <div className="section-heading"><h2>{t('Contents')} <span className="muted" aria-live="polite">{count(visible.length, 'item')}</span></h2><button className="text-button" onClick={bulk}><Plus size={15} />{t('Quick add')}</button></div>
       {box.items.length > 0 && <CatalogToolbar label={t('Search inside this box')} placeholder={t('Search inside this box')} query={query} change={setQuery}>
         <div className="languages view-toggle" role="group" aria-label={t('Contents view')} data-lang={view === 'grid' ? 'th' : 'en'}>
           <button aria-label={t('Grid')} aria-pressed={view === 'grid'} onClick={() => changeView('grid')}><LayoutGrid size={18} /></button>
@@ -115,7 +116,7 @@ export function ItemForm({ item, save, remove, busy }: { item?: Item; save: (ite
     <div className="form-field"><span>{t('Item type')}</span><Dropdown label={t('Item type')} value={draft.type}
       options={itemTypes.map((value) => ({ value, label: t(value) }))} select={(type) => setDraft({ ...draft, type })} /></div>
     <div className="item-fields" key={draft.type}>
-      {typeFields[draft.type].map((field) => <label key={field}>{t(field)}<input name={field} type={field === 'Expiry date' ? 'date' : 'text'} defaultValue={draft.details[field]} maxLength={100} /></label>)}
+      {typeFields[draft.type].map((field) => <label key={field}>{t(field)}<input name={field} type={field === 'Expiry date' ? 'date' : 'text'} value={draft.details[field] ?? ''} onChange={(event) => setDraft({ ...draft, details: { ...draft.details, [field]: event.target.value } })} maxLength={100} /></label>)}
     </div>
     <label>{t('Item description')}<textarea name="description" maxLength={800} rows={3} defaultValue={draft.description} placeholder={t('e.g. USB-C to USB-C, 2 m, 100 W')} /></label>
     <label>{t('Item note')}<textarea name="note" maxLength={400} rows={2} defaultValue={draft.note} /></label>
@@ -131,7 +132,7 @@ export function ItemForm({ item, save, remove, busy }: { item?: Item; save: (ite
             void choosePhoto(file)
           }} />
       </label>)}
-      {draft.photo && <button type="button" className="button secondary" disabled={photoBusy || busy} onClick={() => setDraft({ ...draft, photo: '' })}>{t('Remove photo')}</button>}
+      {draft.photo && <button type="button" data-dirty className="button secondary" disabled={photoBusy || busy} onClick={() => setDraft({ ...draft, photo: '' })}>{t('Remove photo')}</button>}
     </div>
     {photoBusy && <p role="status">{t('Preparing photo…')}</p>}
     {photoError && <p className="error" role="alert">{t('Could not read this photo. Try a JPEG or PNG.')}</p>}

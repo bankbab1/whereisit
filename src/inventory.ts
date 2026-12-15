@@ -22,7 +22,7 @@ export type Item = {
   details: Partial<Record<DetailKey, string>>
 }
 export type Box = { id: string; name: string; location: string; category: string; note: string; items: Item[] }
-export type Inventory = { boxes: Box[]; categories: string[] }
+export type Inventory = { boxes: Box[]; categories: string[]; revision?: string }
 const storageKey = 'what-is-it-inventory-v1'
 const invalid = 'This file contains an invalid box or a duplicate label.'
 
@@ -30,11 +30,6 @@ export function newItem(name = ''): Item {
   return { id: crypto.randomUUID(), name, quantity: 1, unit: '', description: '', note: '', photo: '', type: 'General', details: {} }
 }
 
-const examples = [
-  { id: 'DEMO01', name: 'Weekend gear', location: 'Hall closet · Top shelf', category: 'Hobbies', items: ['Camping lantern', 'Picnic blanket', 'Travel mugs', 'Rain ponchos'] },
-  { id: 'DEMO02', name: 'Cables & chargers', location: 'Home office · Bottom drawer', category: 'Tech', items: ['USB-C cables', 'Power adapters', 'HDMI cable'] },
-  { id: 'DEMO03', name: 'Holiday decor', location: 'Storage room · Shelf 2', category: 'Seasonal', items: ['String lights', 'Ornaments', 'Gift wrap', 'Ribbon', 'Gift tags'] },
-]
 
 export function validSerial(id: string) {
   return /^[A-Z0-9-]{3,40}$/.test(id)
@@ -89,7 +84,7 @@ export function parseBackup(raw: string): Inventory {
   })
   const custom = [...new Set([...savedCategories, ...boxes.map((box) => box.category)])]
     .filter((name) => !categories.some((category) => category === name))
-  return { boxes, categories: custom }
+  return { boxes, categories: custom, revision: record(data) && typeof data.revision === 'string' ? data.revision : '' }
 }
 
 function database(): Promise<IDBDatabase> {
@@ -110,19 +105,33 @@ export async function loadInventory(): Promise<Inventory> {
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
-    return parseBackup(raw ?? localStorage.getItem(storageKey) ?? JSON.stringify(examples))
+    return parseBackup(raw ?? localStorage.getItem(storageKey) ?? JSON.stringify({ boxes: [], categories: [] }))
   } finally { db.close() }
 }
 
-export async function saveInventory(inventory: Inventory): Promise<void> {
+export async function saveInventory(inventory: Inventory): Promise<string> {
   const db = await database()
+  const revision = crypto.randomUUID()
   try {
     await new Promise<void>((resolve, reject) => {
       const transaction = db.transaction('inventory', 'readwrite')
+      const store = transaction.objectStore('inventory')
+      let conflict = false
       transaction.oncomplete = () => resolve()
-      transaction.onabort = () => reject(transaction.error)
-      transaction.objectStore('inventory').put(JSON.stringify(inventory), 'current')
+      transaction.onerror = () => reject(transaction.error)
+      transaction.onabort = () => reject(new Error(conflict ? 'Inventory changed in another tab. Reload before saving.' : 'Could not save inventory'))
+      const request = store.get('current')
+      request.onsuccess = () => {
+        const currentRevision = request.result ? parseBackup(request.result).revision ?? '' : ''
+        if (currentRevision !== (inventory.revision ?? '')) {
+          conflict = true
+          transaction.abort()
+          return
+        }
+        store.put(JSON.stringify({ ...inventory, revision }), 'current')
+      }
     })
+    return revision
   } finally { db.close() }
 }
 

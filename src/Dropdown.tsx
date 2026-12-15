@@ -26,6 +26,7 @@ export function Dropdown<T extends string>({ label, value, options, select, name
 
   function choose(option: T) {
     select(option)
+    if (name || root.current?.closest('form')) trigger.current?.dispatchEvent(new Event('input', { bubbles: true }))
     setOpen(false)
     trigger.current?.focus()
   }
